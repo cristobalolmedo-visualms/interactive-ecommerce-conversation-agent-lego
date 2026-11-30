@@ -1,0 +1,11 @@
+# Secretos y datos locales: nunca al repositorio
+.env*
+!.env.ejemplo
+.dev.vars*
+cloudflare/.wrangler/
+cloudflare/node_modules/
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+*.blend1

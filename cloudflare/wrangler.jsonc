@@ -1,0 +1,11 @@
+{
+  // Cabeza conversacional en Cloudflare Workers: la página va como archivo estático y el Worker atiende /api/*
+  "name": "cabeza-lego",
+  // cuenta personal (olmedcr.workers.dev): fijada para que no se despliegue en otra por error
+  "account_id": "2a18645c1e3294b99eb6c1264e5a88de",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public" },
+  "observability": { "enabled": true }
+  // Secretos (wrangler secret): ELEVENLABS_API_KEY y AGENT_ID
+}

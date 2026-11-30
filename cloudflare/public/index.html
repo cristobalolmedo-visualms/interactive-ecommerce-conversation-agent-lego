@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avatar Lego</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#eee;font:15px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden}
+  canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #ui{position:fixed;left:0;right:0;bottom:0;padding:16px 16px 22px;display:flex;flex-direction:column;gap:10px;align-items:center}
+  #subtitulo{color:#eee;min-height:2.8em;text-align:center;max-width:640px;font-size:17px}
+  #marco{width:min(560px,100%)}
+  #barra{display:flex;gap:8px;align-items:center;background:#141414;border:1px solid #2a2a2a;border-radius:999px;padding:6px}
+  #barra input{flex:1;min-width:0;background:transparent;color:#eee;border:0;outline:0;padding:8px 10px;font:inherit}
+  #barra button{display:flex;align-items:center;gap:8px;border:0;border-radius:999px;font:inherit;font-weight:600;cursor:pointer;
+    padding:6px 16px 6px 6px;background:#262626;color:#eee;transition:transform .08s}
+  /* Tetón de Lego visto desde arriba: solo el circulito */
+  #barra button::before{content:"";flex:none;width:26px;height:26px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.4),rgba(255,255,255,0) 60%),inherit;
+    box-shadow:0 2px 0 rgba(0,0,0,.3),inset 0 -2px 2px rgba(0,0,0,.18)}
+  #barra button:active{transform:translateY(1px)}
+  /* Móvil: botones más compactos para que el texto de la caja quepa entero */
+  @media (max-width:480px){
+    #barra{gap:4px;padding:5px}
+    #barra input{padding:8px 4px 8px 8px}
+    #barra button{gap:6px;padding:5px 12px 5px 5px}
+    #barra button::before{width:22px;height:22px}
+  }
+  #barra button:active{transform:translateY(2px)}
+  #hablar{background:#f7c600!important;color:#111!important}
+  #hablar.activo{background:#c91a09!important;color:#fff!important}
+  #barra button:disabled{opacity:.6;cursor:default}
+  #tituloMaqueta{transition:opacity .3s;position:fixed;top:18px;left:0;right:0;text-align:center;color:#eee;font-weight:600;font-size:17px;pointer-events:none}
+  #ficha{position:fixed;top:52px;left:50%;transform:translateX(-50%);max-width:min(420px,calc(100% - 32px));background:#141414;border:1px solid #2a2a2a;border-radius:16px;padding:10px 16px;color:#ddd;font-size:14px;text-align:center}
+  #ficha[hidden]{display:none} #ficha:not([hidden]){animation:asoma .25s ease-out} #ficha b{display:block;color:#fff;font-size:15px}
+  /* recomendaciones: un mazo de tarjetas apiladas; la de arriba se arrastra y se descarta hacia un lado, y la siguiente sube */
+  #producto{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);width:min(360px,calc(100% - 48px))}
+  #producto[hidden]{display:none}
+  #mazo{display:grid;--avance:0}
+  .carta{grid-area:1/1;background:#fff;color:#111;border-radius:20px;box-shadow:0 14px 34px rgba(0,0,0,.55);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;will-change:transform;
+    --n:0;--lado:1;transform-origin:50% 115%;
+    transform:translateY(calc((var(--n) - var(--sube,0)) * 16px)) scale(calc(1 - (var(--n) - var(--sube,0)) * .055)) rotate(calc((var(--n) - var(--sube,0)) * var(--lado) * 2.6deg));
+    transition:transform .5s cubic-bezier(.2,.95,.25,1.12),opacity .3s,filter .3s;filter:brightness(calc(1 - var(--n) * .14));
+    animation:reparte .55s cubic-bezier(.2,.9,.25,1.1) backwards;animation-delay:calc(var(--n) * 70ms)}
+  .carta:nth-child(even){--lado:-1} .carta[data-n="0"]{z-index:5} .carta[data-n="1"]{z-index:4;--sube:var(--avance)} .carta[data-n="2"]{z-index:3;--sube:var(--avance)} .carta[data-n="3"]{z-index:2;--sube:var(--avance)}
+  .carta:not([data-n="0"]){pointer-events:none;cursor:default} .carta[data-n="4"],.carta[data-n="5"],.carta[data-n="6"],.carta[data-n="7"]{opacity:0;z-index:1}
+  .carta.coge{transition:none;cursor:grabbing} .carta.fuera{transition:transform .42s cubic-bezier(.4,0,.8,.4),opacity .42s;opacity:0;pointer-events:none}
+  @keyframes reparte{from{opacity:0;transform:translateY(90px) scale(.86) rotate(calc(var(--lado) * 7deg))}}
+  .carta .foto{background:#f3f3f3;border-radius:20px 20px 0 0;aspect-ratio:4/3;display:grid;place-items:center;overflow:hidden} .carta img{max-width:88%;max-height:88%;object-fit:contain;pointer-events:none}
+  .carta .datos{padding:14px 18px 16px;display:flex;flex-direction:column;gap:3px}
+  .carta small{color:#666;font-size:12px;text-transform:uppercase;letter-spacing:.5px} .carta b{font-size:19px;line-height:1.2} .carta span{color:#555;font-size:13px}
+  .carta strong{font-size:22px;margin:6px 0 10px}
+  .carta a{display:block;text-align:center;text-decoration:none;background:#f7c600;color:#111;font-weight:700;border-radius:999px;padding:12px 16px;box-shadow:inset 0 -3px 0 rgba(0,0,0,.18);transition:transform .08s}
+  .carta a:active{transform:translateY(2px)} .carta em{color:#777;font-size:11px;font-style:normal;text-align:center;margin-top:8px}
+  #pieMazo{margin:64px 0 0;text-align:center;color:#888;font-size:13px;transition:opacity .3s}
+  #cierraProducto{position:absolute;right:-14px;top:-16px;width:34px;height:34px;border-radius:50%;border:0;cursor:pointer;background:#f7c600;color:#111;font:700 20px/1 system-ui;box-shadow:0 2px 0 rgba(0,0,0,.35),inset 0 -2px 2px rgba(0,0,0,.18);z-index:9}
+  @media (max-height:700px){.carta .foto{aspect-ratio:16/9}}
+  @media (prefers-reduced-motion:reduce){.carta{animation:none;transition:opacity .2s}}
+  /* reproductor de la canción: un ladrillo rojo con sus tetones arriba y la pantalla dentro */
+  #tocadiscos{position:fixed;left:50%;top:46%;transform:translate(-50%,-50%);width:min(520px,calc(100% - 32px));background:#c91a09;border-radius:10px;padding:12px 12px 8px;
+    box-shadow:inset 0 2px 0 rgba(255,255,255,.3),inset 0 -5px 0 rgba(0,0,0,.25),0 18px 40px rgba(0,0,0,.6)}
+  #tocadiscos[hidden]{display:none}
+  #tocadiscos:not([hidden]){animation:encaja .45s cubic-bezier(.2,.9,.25,1.15)}
+  @keyframes encaja{from{opacity:0;transform:translate(-50%,-62%) scale(.9)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+  @keyframes asoma{from{opacity:0;transform:translateX(-50%) translateY(-6px)}to{opacity:1;transform:translateX(-50%)}}
+  @media (prefers-reduced-motion:reduce){#tocadiscos:not([hidden]),#ficha:not([hidden]){animation:none}}
+  #tocadiscos::before{content:"";position:absolute;left:22px;right:22px;top:-10px;height:10px;background:repeating-linear-gradient(90deg,#c91a09 0 34px,transparent 34px 56px);filter:brightness(1.12)}
+  #pantallaCancion{aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden} #pantallaCancion iframe{width:100%;height:100%;border:0;display:block}
+  #tocadiscos p{margin:6px 0 0;text-align:center;color:#fff;font-weight:700;font-size:13px;letter-spacing:.3px}
+  #cierraCancion{position:absolute;right:-12px;top:-14px;width:34px;height:34px;border-radius:50%;border:0;cursor:pointer;background:#f7c600;color:#111;font:700 20px/1 system-ui;box-shadow:0 2px 0 rgba(0,0,0,.35),inset 0 -2px 2px rgba(0,0,0,.18)}
+  #estadoTxt{color:#888;min-height:1.4em;text-align:center;max-width:640px;font-size:13px}
+  #voz{position:fixed;top:12px;right:12px;color:#777;font-size:13px;display:flex;gap:14px;align-items:center}
+  #subtitulo[hidden]{display:none}
+  #voz{display:none} body.ajustes #voz{display:flex}   /* controles ocultos; se ven añadiendo ?ajustes a la dirección */
+  #voz label{display:flex;gap:6px;align-items:center;cursor:pointer}
+  #voz select{background:#111;color:#bbb;border:1px solid #2a2a2a;border-radius:999px;padding:6px 10px;font:inherit;max-width:200px}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+"three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="voz"><label><input type="checkbox" id="verTexto"> Transcripción</label><label>Voz <select id="voces" aria-label="Voz de ElevenLabs"><option>Cargando voces…</option></select></label></div>
+<div id="tituloMaqueta" aria-live="polite"></div>
+<div id="ficha" hidden><b></b><span></span></div>
+<div id="producto" hidden><button id="cierraProducto" type="button" aria-label="Quitar las recomendaciones">×</button><div id="mazo"></div><p id="pieMazo"></p></div>
+<div id="tocadiscos" hidden><button id="cierraCancion" type="button" aria-label="Quitar la canción">×</button><div id="pantallaCancion"></div><p>La canción de Leo</p></div>
+<div id="ui">
+  <div id="subtitulo" aria-live="polite" hidden></div>
+  <div id="marco"><form id="barra"><button id="hablar" type="button">Hablar</button><input id="texto" placeholder="O escríbele algo…" aria-label="Mensaje"><button>Enviar</button></form></div>
+  <div id="estadoTxt" role="status"></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// ---------- Expresiones: cada estado es un juego de parámetros de la cara ----------
+const BASE = { browL:0, browR:0, tiltL:0, tiltR:0, eyeL:1, eyeR:1, happyL:0, happyR:0, lookX:0, lookY:0,
+               mW:170, mSmile:35, mOpen:0, teeth:0, mX:0, mTilt:0, cheeks:0, headZ:0, headY:0, headX:0,
+               curvL:1, curvR:1, lidL:0, lidR:0, apretar:0 };
+const ESTADOS = {
+  reposo:     {},
+  escuchando: { browL:-18, browR:-18, mW:120, mSmile:25, headZ:0.10, headX:0.06 },
+  pensando:   { browL:-32, browR:26, tiltR:0.16, lookX:20, lookY:-20, mW:115, mSmile:22, mX:12, mTilt:-0.18, headZ:-0.16, headY:0.25 },
+  hablando:   { browL:-8, browR:-8, mW:190, mSmile:12 },
+  feliz:      { browL:-15, browR:-15, mW:225, mSmile:74, mOpen:105, cheeks:1 },
+  risa:       { browL:-22, browR:-22, happyL:1, happyR:1, mW:245, mSmile:80, mOpen:135, teeth:1, cheeks:1 },
+  // ceño: cejas bajas e inclinadas hacia dentro (tilt positivo), párpado que corta el ojo y boca hacia abajo (mSmile negativo)
+  serio:      { browL:14, browR:14, tiltL:0.10, tiltR:0.10, curvL:0.35, curvR:0.35, lidL:0.12, lidR:0.12, mW:150, mSmile:0 },
+  escéptico:  { browL:-34, browR:22, tiltR:0.22, curvR:0.3, lidR:0.3, mW:120, mSmile:-6, mX:-26, mTilt:0.10, headZ:0.07 },
+  molesto:    { browL:22, browR:22, tiltL:0.26, tiltR:0.26, curvL:0.25, curvR:0.25, lidL:0.28, lidR:0.28, mW:140, mSmile:-22, headX:0.04 },
+  enfadado:   { browL:30, browR:30, tiltL:0.42, tiltR:0.42, curvL:0.1, curvR:0.1, lidL:0.4, lidR:0.4, mW:175, mSmile:-48, headX:0.08 },
+  furioso:    { browL:34, browR:34, tiltL:0.55, tiltR:0.55, curvL:0, curvR:0, lidL:0.46, lidR:0.46, mW:235, mSmile:-34, mOpen:120, teeth:1, apretar:1, headX:0.12 },
+  sorprendido:{ browL:-46, browR:-46, curvL:1.3, curvR:1.3, eyeL:1.16, eyeR:1.16, mW:78, mSmile:4, mOpen:150, headX:-0.05 },
+  triste:     { browL:-4, browR:-4, tiltL:-0.34, tiltR:-0.34, curvL:0.5, curvR:0.5, lidL:0.18, lidR:0.18, lookY:14, mW:130, mSmile:-36, headX:0.10, headZ:-0.05 },
+  guiño:      { browL:-12, browR:-4, happyR:1, mW:250, mSmile:85, cheeks:1, headZ:0.08 },
+};
+const cur = { ...BASE };
+let enCadaFrame = null;
+let sonando = false, productoVisto = false;   // la canción está puesta; hay una tarjeta de producto en pantalla
+let estado = '', hablando = false, bocaExterna = null, voz = 0, parpadeo = 0, proxParpadeo = 2, golpe = 0;
+
+// ---------- Cara dibujada en un lienzo 2D que se usa como textura ----------
+const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+const g = cv.getContext('2d'); const K = '#111', AMARILLO = '#ffbe00';
+function ojo(lado, abierto, feliz, parpado, tilt) {
+  g.save(); g.translate(1000, 0); g.scale(lado, 1); g.translate(-144 + cur.lookX * lado, 455 + cur.lookY);
+  g.strokeStyle = K; g.fillStyle = K; g.lineCap = 'round';
+  if (feliz > 0.5) { g.lineWidth = 24; g.beginPath(); g.moveTo(-58, 22); g.quadraticCurveTo(0, -48, 58, 22); g.stroke(); }
+  else if (abierto < 0.14) { g.lineWidth = 20; g.beginPath(); g.moveTo(-44, 6); g.quadraticCurveTo(0, 16, 44, 6); g.stroke(); }
+  else {
+    g.beginPath(); g.ellipse(0, 0, 51, 51 * abierto, 0, 0, 7); g.fill();
+    if (abierto > 0.5) { g.fillStyle = '#fff'; g.beginPath(); g.arc(17 * lado, -19 * abierto + parpado * 22, 14 - parpado * 6, 0, 7); g.fill(); }
+    // párpado: tapa la parte de arriba del ojo siguiendo la inclinación de la ceja (mirada de ceño o de cansancio)
+    if (parpado > 0.02) { g.rotate(tilt * 0.9); g.fillStyle = AMARILLO; g.fillRect(-90, -130, 180, 130 - 56 * abierto + parpado * 100 * abierto); }
+  }
+  g.restore();
+}
+function ceja(lado, dy, tilt, curva) {
+  g.save(); g.translate(1000, 0); g.scale(lado, 1); g.translate(-150, 340 + dy - voz * 9); g.rotate(tilt);
+  g.strokeStyle = K; g.lineWidth = 24 + (1 - Math.min(1, curva)) * 6; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(-62, 12 * curva); g.quadraticCurveTo(-5, -46 * curva, 62, 2 * curva); g.stroke(); g.restore();
+}
+const entre = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+function boca() {
+  // una sola forma continua: de la línea cerrada pasa a una rendija, luego asoman los dientes y al final la lengua, sin saltos
+  const w = cur.mW, s = cur.mSmile * (1 - 0.3 * voz), o = cur.mOpen, uc = s * 0.2;
+  g.save(); g.translate(1000 + cur.mX, 640); g.rotate(cur.mTilt); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = K;
+  const arriba = () => { g.moveTo(-w, -s); g.quadraticCurveTo(0, uc + s, w, -s); };
+  if (o < 3) { g.lineWidth = 24; g.beginPath(); arriba(); g.stroke(); g.restore(); return; }
+  const um = 0.5 * (uc + s) - 0.5 * s, fondo = um + o, B = (fondo + 0.25 * s) / 0.75;
+  const forma = () => { g.beginPath(); arriba(); g.bezierCurveTo(w * 0.85, B, -w * 0.85, B, -w, -s); g.closePath(); };
+  forma(); g.fillStyle = K; g.fill();
+  g.save(); forma(); g.clip();
+  const th = o * (0.3 + 2.7 * cur.teeth);
+  g.globalAlpha = Math.max(entre(o, 26, 62), cur.teeth);
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(-w - 30, -s - 60); g.lineTo(w + 30, -s - 60); g.lineTo(w + 30, -s + th);
+  g.quadraticCurveTo(0, uc + s + th, -w - 30, -s + th); g.closePath(); g.fill();
+  g.globalAlpha = entre(o, 85, 135) * (1 - cur.teeth);
+  if (g.globalAlpha > 0.01) { g.fillStyle = '#e0525e'; g.beginPath(); g.ellipse(8, fondo + 6, w * 0.5, o * 0.3, 0, 0, 7); g.fill(); }
+  g.globalAlpha = cur.apretar;   // dientes apretados: la línea entre las dos filas
+  if (cur.apretar > 0.05) { g.lineWidth = 9; g.beginPath(); g.moveTo(-w, um + o * 0.5 - s * 0.6); g.quadraticCurveTo(0, um + o * 0.5 + s * 0.5, w, um + o * 0.5 - s * 0.6); g.stroke(); }
+  g.globalAlpha = 1; g.restore();
+  forma(); g.lineWidth = 24 - 8 * entre(o, 3, 45); g.stroke(); g.restore();
+}
+function dibujaCara() {
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = AMARILLO; g.fillRect(0, 0, cv.width, cv.height);
+  const e = cv.width / 2000; g.setTransform(e, 0, 0, e, 0, 0);
+  g.translate(1000, 500); g.scale(1.35, 1.35); g.translate(-1000, -525);
+  const p = 1 - parpadeo;
+  ojo(1, cur.eyeL * p, cur.happyL, cur.lidL, cur.tiltL); ojo(-1, cur.eyeR * p, cur.happyR, cur.lidR, cur.tiltR);
+  ceja(1, cur.browL, cur.tiltL, cur.curvL); ceja(-1, cur.browR, cur.tiltR, cur.curvR);
+  if (cur.cheeks > 0.05) {
+    g.globalAlpha = cur.cheeks; g.strokeStyle = '#a8480c'; g.lineWidth = 12; g.lineCap = 'round';
+    for (const l of [1, -1]) { g.beginPath(); g.moveTo(1000 - 310 * l, 520); g.quadraticCurveTo(1000 - 328 * l, 550, 1000 - 306 * l, 582); g.stroke(); }
+    g.globalAlpha = 1;
+  }
+  boca();
+  // borde amarillo: evita que un trazo que toque el borde se estire por la cabeza
+  g.setTransform(1, 0, 0, 1, 0, 0); g.strokeStyle = AMARILLO; g.lineWidth = 8; g.strokeRect(0, 0, cv.width, cv.height);
+}
+
+// ---------- Cabeza: el mismo perfil torneado que en Blender ----------
+const PERFIL = [[0,.14,0],[.5,.14,.03],[.5,-.22,.03],[.68,-.22,.04],[.68,0,.03],[1,0,.42],[1,1.7,.42],[.52,1.7,.03],[.52,2.03,.05],[.33,2.03,.04],[.33,1.8,.03],[0,1.8,0]];
+function perfil() {
+  const out = [];
+  PERFIL.forEach(([x, y, r], i) => {
+    if (!r) { out.push([x, y]); return; }
+    const n = (ax, ay) => { const l = Math.hypot(ax, ay); return [ax / l, ay / l]; };
+    const a = n(PERFIL[i-1][0] - x, PERFIL[i-1][1] - y), b = n(PERFIL[i+1][0] - x, PERFIL[i+1][1] - y);
+    const c = [x + (a[0] + b[0]) * r, y + (a[1] + b[1]) * r];
+    const a1 = Math.atan2(y + a[1] * r - c[1], x + a[0] * r - c[0]), a2 = Math.atan2(y + b[1] * r - c[1], x + b[0] * r - c[0]);
+    let d = a2 - a1; d = ((d + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    const N = r > 0.2 ? 16 : 5;
+    for (let k = 0; k <= N; k++) out.push([c[0] + Math.cos(a1 + d * k / N) * r, c[1] + Math.sin(a1 + d * k / N) * r]);
+  });
+  return out;
+}
+function geometria() {
+  const pf = perfil(), N = 128, TH = 80 * Math.PI / 180, Z0 = 0.15, Z1 = 1.55, pos = [], nor = [], uv = [], idx = [];
+  pf.forEach(([r, z], i) => {
+    const A = pf[Math.max(i - 1, 0)], C = pf[Math.min(i + 1, pf.length - 1)];
+    let dr = C[0] - A[0], dz = C[1] - A[1]; const l = Math.hypot(dr, dz) || 1; dr /= l; dz /= l;
+    for (let j = 0; j <= N; j++) {
+      const t = -Math.PI + 2 * Math.PI * j / N, s = Math.sin(t), c = Math.cos(t);
+      pos.push(r * s, z - 0.9, r * c); nor.push(dz * s, -dr, dz * c); uv.push(t / (2 * TH) + 0.5, (z - Z0) / (Z1 - Z0));
+    }
+  });
+  for (let i = 0; i < pf.length - 1; i++) for (let j = 0; j < N; j++) {
+    const a = i * (N + 1) + j, b = a + 1, c = a + N + 2, d = a + N + 1; idx.push(a, b, c, a, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); return geo;
+}
+
+// ---------- Escena ----------
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('c'), antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.0;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x000000);
+const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50); cam.position.set(0, 0, 8.2);
+const l1 = new THREE.DirectionalLight(0xffffff, 2.2); l1.position.set(-3, 4, 5); scene.add(l1);
+const l2 = new THREE.DirectionalLight(0xffffff, 1.2); l2.position.set(3, 2, -4); scene.add(l2);
+const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const mat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06 });
+const cabeza = new THREE.Mesh(geometria(), mat); const grupo = new THREE.Group(); grupo.add(cabeza); const soporte = new THREE.Group(); soporte.add(grupo); scene.add(soporte);
+// ---------- Piezas para la cabeza (modeladas en Blender: accesorios.py -> accesorios.glb) ----------
+const PIEZAS = ['casco', 'pelo', 'astronauta', 'vaquero', 'gorra', 'navidad'];
+const piezas = {}; let puesto = 'nada', quitando = null, caePieza = 0, lejos = 0, camZ = 8.8;
+let puestoPendiente = new URLSearchParams(location.search).get('puesto'), cargaPiezas = null, llegaDeGolpe = !!puestoPendiente;
+function ponerse(nombre, deGolpe = false) {
+  nombre = PIEZAS.includes(nombre) ? nombre : 'nada';
+  if (nombre !== 'nada' && !piezas[nombre]) { puestoPendiente = nombre; traePiezas(); return nombre; }   // aún no se han descargado
+  puestoPendiente = null;
+  if (nombre === puesto) return puesto;
+  if (quitando) quitando.visible = false;
+  quitando = piezas[puesto] || null; puesto = nombre;
+  const p = piezas[nombre]; if (p) { p.visible = true; caePieza = deGolpe ? 0 : 3.2; p.position.y = caePieza; }
+  if (deGolpe) { if (quitando) quitando.visible = false; quitando = null; lejos = p ? 1 : 0; }
+  return puesto;
+}
+function traePiezas() {   // el archivo de piezas (y su cargador) no se piden hasta la primera vez que Leo se pone algo
+  return cargaPiezas ||= import('three/addons/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().loadAsync('accesorios.glb')).then(g => {
+    for (const n of PIEZAS) { const o = g.scene.getObjectByName(n); if (o) { o.visible = false; piezas[n] = o; } }
+    for (const n of PIEZAS) if (piezas[n]) grupo.add(piezas[n]);
+    if (puestoPendiente) ponerse(puestoPendiente, llegaDeGolpe); llegaDeGolpe = false;
+  }).catch(e => { cargaPiezas = null; console.warn('No se pudieron cargar las piezas:', e?.message || e); });
+}
+if (puestoPendiente) traePiezas();
+function ajusta() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); cam.aspect = w / h;
+  camZ = w / h < 0.8 ? 8.8 * 0.8 / (w / h) : 8.8; cam.position.z = camZ * (1 + 0.24 * lejos); cam.updateProjectionMatrix();
+}
+addEventListener('resize', ajusta); ajusta();
+// ---------- Maquetas de ladrillos (herramientas `construir` y `ver_paso`) ----------
+// Dos tipos: «explicacion» (torre de ladrillos con nombre) y «objeto» (ladrillos colocados en una rejilla de tetones, con pasos).
+const COLORES = { rojo: '#c91a09', azul: '#0055bf', amarillo: '#f2cd37', verde: '#237841', naranja: '#fe8a18', blanco: '#f4f4f4', negro: '#1b2a34', morado: '#81007b', celeste: '#5a93db', rosa: '#e4adc8', lima: '#bbe90b', gris: '#9ba19d', marron: '#582a12', beis: '#e4cd9e' };
+const maqueta = new THREE.Group(); scene.add(maqueta);
+let ladrillos = [], caja3 = { x: 1, y: 1, z: 1 }, expl = 0, esObjeto = false, guiado = false, pasoActual = 0, pasosTotal = 0, tituloM = '';
+const PASO = 0.5, ALTO = 0.6, geos = new Map(), mats = new Map(), lim = (v, a, b) => Math.min(b, Math.max(a, Math.round(+v || 0)));
+function geoLadrillo(w, d) {   // caja y tetones en una sola malla, y una sola vez por tamaño
+  const k = w + 'x' + d; if (geos.has(k)) return geos.get(k);
+  const partes = [new THREE.BoxGeometry(w * PASO - 0.03, ALTO - 0.025, d * PASO - 0.03)];   // un pelo más pequeño: se ve la junta entre ladrillos
+  for (let a = 0; a < w; a++) for (let b = 0; b < d; b++) { const t = new THREE.CylinderGeometry(0.16, 0.16, 0.1, 16); t.translate((a - (w - 1) / 2) * PASO, ALTO / 2 + 0.05, (b - (d - 1) / 2) * PASO); partes.push(t); }
+  const g = mergeGeometries(partes); partes.forEach(x => x.dispose()); geos.set(k, g); return g;
+}
+function matLadrillo(hex) { if (!mats.has(hex)) mats.set(hex, new THREE.MeshPhysicalMaterial({ color: hex, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08 })); return mats.get(hex); }
+function rotulo(texto, ancho, claro) {   // el nombre impreso en la cara del ladrillo
+  const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * ALTO * 0.86 / ancho); const x = c.getContext('2d');
+  let px = c.height * 0.62; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = claro ? '#111' : '#fff';
+  do { x.font = `700 ${px}px -apple-system, system-ui, sans-serif`; px *= 0.94; } while (x.measureText(texto).width > c.width * 0.9 && px > 12);
+  x.fillText(texto, c.width / 2, c.height / 2 + px * 0.04);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+function rotulaTitulo() { $('tituloMaqueta').textContent = ladrillos.length ? tituloM + (guiado ? ` · paso ${pasoActual} de ${pasosTotal}` : '') : ''; }
+function programa() {   // da hora de caída a los ladrillos del paso visible que aún no han salido
+  const ahora = performance.now() / 1000, nuevos = ladrillos.filter(l => l.userData.paso <= pasoActual && l.userData.t0 === null);
+  const cada = esObjeto ? Math.min(0.22, 5 / Math.max(1, nuevos.length)) : 0.75;
+  nuevos.forEach((l, i) => { l.userData.t0 = ahora + (saliendo.length ? 0.55 : 0.3) + i * cada; });
+}
+// Diseño por capas: cada nivel es un plano visto desde arriba (filas separadas por «/», una letra por tetón).
+// La página convierte las celdas en ladrillos de verdad, lo más grandes posible y con las juntas cruzadas entre niveles.
+const LETRAS = { R: 'rojo', A: 'azul', Y: 'amarillo', V: 'verde', L: 'lima', N: 'naranja', B: 'blanco', K: 'negro', M: 'marron', G: 'gris', C: 'celeste', P: 'rosa', U: 'morado', E: 'beis' };
+const MEDIDAS = [[4, 2], [3, 2], [2, 2], [4, 1], [3, 1], [2, 1], [1, 1]];
+function ladrillosDeCapas(capas, perfil) {
+  // 1) textos -> rejillas de letras («…*3» repite ese nivel o corte tres veces)
+  const planos = [];
+  for (const c of capas) { const m = /^(.*?)\s*[*x×]\s*(\d+)\s*$/i.exec(typeof c === 'string' ? c : ''); for (let k = 0; k < (m ? Math.min(12, +m[2] || 1) : 1); k++) planos.push(m ? m[1] : c); }
+  const rej = planos.slice(0, 24).map(pl => (Array.isArray(pl) ? pl : String(pl).split(/[\/\n]/)).map(f => f.trim().toUpperCase()).filter(f => f.length).slice(0, 24));
+  const F = Math.max(0, ...rej.map(r => r.length)), C = Math.min(24, Math.max(0, ...rej.flat().map(f => f.length)));
+  const letra = (k, i, j) => LETRAS[rej[k]?.[i]?.[j]] || null;
+  // 2) niveles[n][z][x]: en «planta» cada plano es un nivel visto desde arriba (primera fila = fondo);
+  //    en «perfil» cada plano es un corte vertical visto de lado (primera fila = arriba), de la cara cercana a la lejana
+  const N = perfil ? F : rej.length, Z = perfil ? rej.length : F, niveles = [];
+  for (let n = 0; n < N; n++) { const g = []; for (let z = 0; z < Z; z++) { const fila = []; for (let x = 0; x < C; x++) fila.push(perfil ? letra(z, rej[z].length - 1 - n, x) : letra(n, rej[n].length - 1 - z, x)); g.push(fila); } niveles.push(g); }
+  // 3) celdas -> ladrillos lo más grandes posible; en niveles alternos van girados y se empieza por el otro lado: así se cruzan las juntas
+  const out = [];
+  niveles.forEach((libre, n) => {
+    const medidas = n % 2 ? MEDIDAS.map(([a, b]) => [b, a]) : MEDIDAS;
+    for (let z = 0; z < Z; z++) for (let j0 = 0; j0 < C; j0++) {
+      const j = n % 2 ? C - 1 - j0 : j0, col = libre[z][j]; if (!col) continue;
+      for (const [w, d] of medidas) {
+        const ja = n % 2 ? j - w + 1 : j; if (ja < 0 || ja + w > C || z + d > Z) continue;
+        let cabe = true; for (let a = 0; a < d && cabe; a++) for (let b = 0; b < w; b++) if (libre[z + a][ja + b] !== col) { cabe = false; break; }
+        if (!cabe) continue;
+        for (let a = 0; a < d; a++) for (let b = 0; b < w; b++) libre[z + a][ja + b] = null;
+        out.push({ w, d, x: ja + w / 2, z: z + d / 2, n, color: col, paso: n + 1 }); break;
+      }
+    }
+  });
+  return out;
+}
+const saliendo = [];
+function tira(l) { const padre = l.parent; l.removeFromParent(); if (padre && padre !== maqueta && !padre.children.length) scene.remove(padre); const c = l.userData.cara; if (c) { c.material.map.dispose(); c.material.dispose(); c.geometry.dispose(); } }
+function construir(titulo, lista, { tipo, guiado: g = false, capas, vista } = {}) {
+  if (typeof lista === 'string') { try { lista = JSON.parse(lista); } catch { lista = []; } }
+  lista = Array.isArray(lista) ? lista : [];
+  { const ahora = performance.now() / 1000, vieja = new THREE.Group();   // los ladrillos que salen se quedan en un grupo aparte, con el tamaño y el giro que tenían
+    vieja.position.copy(maqueta.position); vieja.rotation.copy(maqueta.rotation); vieja.scale.copy(maqueta.scale); scene.add(vieja);
+    for (const l of ladrillos) { if (l.visible) { vieja.add(l); l.userData.fin = ahora; saliendo.push(l); } else tira(l); }
+    if (!vieja.children.length) scene.remove(vieja); }
+  if (typeof capas === 'string') { try { capas = JSON.parse(capas); } catch { capas = capas.split('|'); } }
+  capas = Array.isArray(capas) && capas.length ? capas : null;
+  esObjeto = capas ? true : tipo ? tipo === 'objeto' : lista.some(d => d && ('nivel' in d || 'x' in d)); lista = lista.slice(0, esObjeto ? 90 : 8);
+  const datos = capas ? ladrillosDeCapas(capas, vista === 'perfil') : esObjeto
+    ? lista.map(d => { const w = lim(d.ancho || 2, 1, 10), f = lim(d.fondo || 2, 1, 10), n = lim(d.nivel, 0, 24); return { w, d: f, x: lim(d.x, -30, 30) + w / 2, z: lim(d.z, -30, 30) + f / 2, n, color: d.color, paso: lim(d.paso || n + 1, 1, 99) }; })
+    : lista.map((d, i) => ({ w: [4, 5, 6, 8][lim(d.tamano || 2, 1, 4) - 1], d: 2, x: lista.length > 1 ? (i % 2 ? 0.5 : -0.5) : 0, z: 0, n: i, color: d.color, paso: i + 1, nombre: String(d.nombre || '').slice(0, 28), detalle: String(d.detalle || '').slice(0, 220) }));
+  const orden = [...new Set(datos.map(d => d.paso))].sort((a, b) => a - b); datos.forEach(d => { d.paso = orden.indexOf(d.paso) + 1; });
+  datos.sort((a, b) => a.paso - b.paso || a.n - b.n);
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9, n1 = 0;
+  for (const d of datos) { x0 = Math.min(x0, d.x - d.w / 2); x1 = Math.max(x1, d.x + d.w / 2); z0 = Math.min(z0, d.z - d.d / 2); z1 = Math.max(z1, d.z + d.d / 2); n1 = Math.max(n1, d.n); }
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  ladrillos = datos.map((d, i) => {
+    const hex = COLORES[d.color] || Object.values(COLORES)[i % 6], col = new THREE.Color(hex);
+    const l = new THREE.Mesh(geoLadrillo(d.w, d.d), matLadrillo(hex)); l.visible = false;
+    l.position.set((d.x - cx) * PASO, 99, -(d.z - cz) * PASO); l.userData = { y: d.n * ALTO + ALTO / 2, paso: d.paso, t0: null, nombre: d.nombre, detalle: d.detalle };
+    if (d.nombre) { const cara = new THREE.Mesh(new THREE.PlaneGeometry(d.w * PASO * 0.96, ALTO * 0.86), new THREE.MeshBasicMaterial({ map: rotulo(d.nombre, d.w * PASO, col.r * 0.3 + col.g * 0.6 + col.b * 0.1 > 0.45), transparent: true })); cara.position.z = d.d * PASO / 2 + 0.004; l.add(cara); l.userData.cara = cara; }
+    maqueta.add(l); return l;
+  });
+  caja3 = { x: Math.max(1, (x1 - x0) * PASO), y: Math.max(1, (n1 + 1) * ALTO + 0.1), z: Math.max(1, (z1 - z0) * PASO) };
+  giro.x = 0; giro.zoom = giro.zoomObj = 1; giro.vy = 0; giro.manual = false;
+  ficha(null); tituloM = titulo || ''; pasosTotal = orden.length; guiado = !!g && pasosTotal > 1; pasoActual = guiado ? 1 : pasosTotal;
+  programa(); rotulaTitulo();
+  return { piezas: ladrillos.length, pasos: pasosTotal };
+}
+// tocar un ladrillo con nombre enseña su explicación en una ficha (idea tomada de las maquetas explicativas tipo Brickwise)
+const rayo = new THREE.Raycaster();
+function ficha(l) { const f = $('ficha'); if (!l || !l.userData.nombre) { f.hidden = true; return; } f.hidden = false; f.querySelector('b').textContent = l.userData.nombre; f.querySelector('span').textContent = l.userData.detalle || ''; }
+// arrastrar gira el modelo, la rueda o el pellizco lo acercan; un toque sin arrastre abre la ficha del ladrillo
+const giro = { y: 0, x: 0, vy: 0, zoom: 1, zoomObj: 1, manual: false }, dedos = new Map(); let arrastre = 0, pellizco = 0;
+{ const lienzo = document.getElementById('c'); lienzo.style.touchAction = 'none';
+  lienzo.addEventListener('pointerdown', e => { if (!ladrillos.length) return; giro.vy = 0; dedos.set(e.pointerId, [e.clientX, e.clientY]); arrastre = 0; pellizco = 0; lienzo.setPointerCapture(e.pointerId); });
+  lienzo.addEventListener('pointermove', e => {
+    const antes = dedos.get(e.pointerId); if (!antes) return; const dx = e.clientX - antes[0], dy = e.clientY - antes[1]; dedos.set(e.pointerId, [e.clientX, e.clientY]);
+    if (dedos.size === 1) { arrastre += Math.abs(dx) + Math.abs(dy); if (arrastre > 6) { giro.manual = true; giro.y += dx * 0.011; giro.vy = giro.vy * 0.5 + dx * 0.011 * 30; giro.x = Math.min(1.1, Math.max(-0.5, giro.x + dy * 0.008)); lienzo.style.cursor = 'grabbing'; } }
+    else if (dedos.size === 2) { const [a, b] = [...dedos.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pellizco) giro.zoomObj = Math.min(2.5, Math.max(0.5, giro.zoomObj * dist / pellizco)); pellizco = dist; arrastre = 99; }
+  });
+  const suelta = e => {
+    if (!dedos.delete(e.pointerId)) return; pellizco = 0; lienzo.style.cursor = '';
+    if (arrastre > 6 || e.type !== 'pointerup') return;
+    rayo.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), cam);
+    const hit = rayo.intersectObjects(ladrillos.filter(l => l.visible), false)[0]; ficha(hit ? hit.object : null);
+  };
+  lienzo.addEventListener('pointerup', suelta); lienzo.addEventListener('pointercancel', suelta);
+  lienzo.addEventListener('wheel', e => { if (!ladrillos.length) return; e.preventDefault(); giro.zoomObj = Math.min(2.5, Math.max(0.5, giro.zoomObj * Math.exp(-e.deltaY * 0.0015))); }, { passive: false });
+}
+function verPaso(n) {   // en una construcción guiada, enseña hasta el paso n (hacia delante o hacia atrás)
+  if (!ladrillos.length) return 0;
+  pasoActual = lim(n, 1, pasosTotal); guiado = pasosTotal > 1;
+  for (const l of ladrillos) if (l.userData.paso > pasoActual) { l.visible = false; l.userData.t0 = null; }
+  programa(); rotulaTitulo(); return pasoActual;
+}
+const raton = { x: 0, y: 0 };
+// ?foto: cabeza quieta y de frente, sin parpadear (para capturas y maquetas)
+const FOTO = new URLSearchParams(location.search).has('foto');
+if (FOTO) raton.x = parseFloat(new URLSearchParams(location.search).get('giro')) || 0;   // ?foto&giro=1.5 enseña la cabeza de lado
+addEventListener('pointermove', e => { if (FOTO) return; raton.x = e.clientX / innerWidth * 2 - 1; raton.y = e.clientY / innerHeight * 2 - 1; });
+
+// ---------- Animación ----------
+let t0 = performance.now() / 1000, proxSilaba = 0;
+// Formas de boca al hablar. Relaciones tomadas de la cara de referencia: la boca abierta mide 1,45 veces
+// la separación de los ojos (209 de medio ancho), borde superior casi recto, dientes en el 30 % superior y lengua abajo.
+const ANCHO_BOCA = 209, SEG_LETRA = 0.068;
+const V = { a:[1,1], e:[.55,1.05], i:[.32,1.1], o:[.85,.62], u:[.5,.5] };
+const CERRADA = [0, .8], CONSONANTE = [.2, .9];
+function visemas(texto) {
+  const out = [];
+  for (const ch of texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')) {
+    const ant = out[out.length - 1] || CERRADA;
+    if (V[ch]) out.push(V[ch]);
+    else if ('mbp'.includes(ch)) out.push(CERRADA);
+    else if (/[a-zñ]/.test(ch)) out.push([Math.max(CONSONANTE[0], ant[0] * 0.55), ant[1] * 0.5 + 0.45]);   // consonante: a medio cerrar, sin golpe
+    else out.push(CERRADA);
+  }
+  return out;
+}
+let cola = null, colaBase = 0, colaT = 0, vObj = CERRADA, vO = 0, vW = .8;
+let firmaCara = '';
+function paso() {
+  const t = performance.now() / 1000, dt = Math.min(t - t0, 0.05); t0 = t;
+  const meta = { ...BASE, ...ESTADOS[hablando ? 'hablando' : estado] };
+  const k = 1 - Math.exp(-dt * 11);
+  for (const key in cur) cur[key] += (meta[key] - cur[key]) * k;
+  // boca al hablar: amplitud externa (audio real), letras del texto que se está diciendo, o formas al azar
+  if (enCadaFrame) enCadaFrame();
+  if (bocaExterna !== null) vObj = bocaExterna;
+  else if (cola) {
+    const i = Math.floor(colaBase + (t - colaT) / SEG_LETRA);
+    if (i >= cola.length) { vObj = CERRADA; if (colaMuda) { cola = null; hablando = false; } } else vObj = cola[i];
+  } else if (estado === 'hablando' || hablando) {
+    if (t > proxSilaba) { const f = Object.values(V); vObj = Math.random() < 0.2 ? CERRADA : f[Math.floor(Math.random() * f.length)]; proxSilaba = t + 0.09 + Math.random() * 0.08; }
+  } else vObj = CERRADA;
+  // abre deprisa, cierra más despacio y el ancho cambia con calma: así pasa por formas intermedias en vez de saltar
+  const viva = bocaExterna !== null;   // con voz real la forma ya viene suave: se sigue de cerca para que llegue a cerrar
+  vO += (vObj[0] - vO) * (1 - Math.exp(-dt * (vObj[0] > vO ? (viva ? 30 : 13) : (viva ? 24 : 6.5)))); vW += (vObj[1] - vW) * (1 - Math.exp(-dt * (viva ? 9 : 6))); voz = vO;
+  if (bocaExterna !== null || hablando || estado === 'hablando') { cur.mOpen = 2 + Math.pow(vO, 0.85) * 195; cur.mW = ANCHO_BOCA * vW * (meta.mSmile < 0 ? 0.88 : 1); }
+  // parpadeo
+  if (t > proxParpadeo && !FOTO) { parpadeo = 1; proxParpadeo = t + 2 + Math.random() * 3.5; }
+  parpadeo = Math.max(0, parpadeo - dt * 7.5);
+  { let f = Math.round(parpadeo * 200) + '|' + Math.round(voz * 400); for (const key in cur) f += '|' + Math.round(cur[key] * 500);   // la cara solo se repinta (y se sube a la gráfica) si ha cambiado
+    if (f !== firmaCara) { firmaCara = f; dibujaCara(); tex.needsUpdate = true; } }
+  // cabeza: flota, sigue al puntero, se inclina según el estado, bota al cambiar
+  const ts = FOTO ? 0 : t;
+  golpe = Math.max(0, golpe - dt * 2.6); const b = Math.sin(golpe * Math.PI * 2.5) * golpe * 0.09;
+  grupo.rotation.y += ((raton.x * 0.4 + Math.sin(ts * 0.6) * 0.1 + cur.headY) - grupo.rotation.y) * k * 0.6;
+  grupo.rotation.x += ((raton.y * 0.22 + Math.sin(ts * 0.9) * 0.035 + cur.headX + voz * 0.03) - grupo.rotation.x) * k * 0.6;
+  grupo.rotation.z = cur.headZ + Math.sin(ts * 0.7) * 0.03 + (sonando ? Math.sin(t * 7.85) * 0.16 : 0);   // con la canción, cabecea al compás
+  // pieza de la cabeza: la nueva cae y encaja con un bote; la vieja sale hacia arriba; con pieza la cámara se aleja un poco
+  if (piezas[puesto] && caePieza > 0) { caePieza = Math.max(0, caePieza - dt * (3 + caePieza * 6)); piezas[puesto].position.y = caePieza; if (caePieza === 0) golpe = 1; }
+  if (quitando) { quitando.position.y += dt * 9; if (quitando.position.y > 3.5) { quitando.visible = false; quitando.position.y = 0; quitando = null; } }
+  lejos += ((puesto === 'nada' ? 0 : 1) - lejos) * (1 - Math.exp(-dt * 4.5)); cam.position.z = camZ * (1 + 0.24 * lejos);
+  grupo.position.y = Math.sin(ts * 1.3) * 0.07 + 0.5 - 0.3 * lejos;
+  grupo.scale.set(1 - b * 0.6, 1 + b, 1 - b * 0.6);
+  // maqueta: con ladrillos, la cabeza se hace pequeña y baja a la esquina inferior derecha; la maqueta ocupa el centro
+  if (ladrillos.length || saliendo.length || sonando || productoVisto || expl > 0.001) {
+    const asp = innerWidth / innerHeight, mh = Math.tan(14 * Math.PI / 180) * cam.position.z, mw = mh * asp, ancho = asp >= 1;
+    expl += ((ladrillos.length || sonando || productoVisto ? 1 : 0) - expl) * (1 - Math.exp(-dt * 4.2));
+    const cs = ancho ? 0.36 : 0.30, sobreBarra = innerWidth < 900 ? 2 * mh * 105 / innerHeight : 0;   // en pantallas estrechas la barra llega a la esquina: la cabeza va encima
+    soporte.position.set((mw - (1.25 + 0.4 * lejos) * cs - 0.12) * expl, (-mh + 0.14 + sobreBarra + 0.62 * cs) * expl, 0); soporte.scale.setScalar(1 - (1 - cs) * expl);
+    const vuelta = esObjeto ? Math.hypot(caja3.x, caja3.z) : caja3.x + 0.5, altoVisto = caja3.y + (esObjeto ? vuelta * 0.34 : 0);
+    const sua = 1 - Math.exp(-dt * 7);
+    giro.zoom += (giro.zoomObj - giro.zoom) * (1 - Math.exp(-dt * 10));
+    if (!dedos.size && giro.manual) { giro.y += giro.vy * dt; giro.vy *= Math.exp(-dt * 3); }   // al soltar, sigue girando un poco y se frena
+    if (!giro.manual && esObjeto) giro.y += (Math.sin(ts * 0.35) * 0.55 - giro.y) * sua;       // gira solo hasta que la persona lo coge
+    if (ladrillos.length) {
+      const escObj = giro.zoom * Math.min(esObjeto ? 1.0 : 0.7, (ancho ? mw * 1.4 : mw * 1.8) / vuelta, (ancho ? mh * 1.25 : mh * 0.95) / altoVisto), nueva = maqueta.userData.vacia !== false;
+      const esc = nueva ? escObj : maqueta.scale.x + (escObj - maqueta.scale.x) * sua, yObj = (ancho ? mh * 0.10 : mh * 0.22) - caja3.y * esc / 2;
+      maqueta.scale.setScalar(esc); maqueta.position.set(ancho ? -mw * 0.05 : 0, nueva ? yObj : maqueta.position.y + (yObj - maqueta.position.y) * sua, 0); maqueta.userData.vacia = false;
+      const rx = (esObjeto ? 0.3 : 0.12) + giro.x, ry = (esObjeto ? -0.6 : -0.12) + giro.y;
+      maqueta.rotation.set(nueva ? rx : maqueta.rotation.x + (rx - maqueta.rotation.x) * sua, nueva ? ry : maqueta.rotation.y + (ry - maqueta.rotation.y) * (giro.manual ? 1 : sua), 0);
+    } else if (!saliendo.length) maqueta.userData.vacia = true;
+    for (const l of ladrillos) {   // cada ladrillo baja frenando, crece un poco al llegar y da un bote corto
+      const t0 = l.userData.t0; if (t0 === null) continue; const e = (t - t0) / 0.45; if (e <= 0) continue;
+      const c = e >= 1 ? 1 : 1 - Math.pow(1 - e, 3), bote = e >= 1 && e < 1.5 ? Math.sin((e - 1) * 2 * Math.PI) * 0.07 * (1.5 - e) * 2 : 0;
+      l.visible = true; l.position.y = l.userData.y + (1 - c) * 3.5; l.scale.set((0.75 + 0.25 * c) * (1 + bote * 0.5), (0.75 + 0.25 * c) * (1 - bote), (0.75 + 0.25 * c) * (1 + bote * 0.5));
+    }
+    for (let n = saliendo.length - 1; n >= 0; n--) { const l = saliendo[n], e = (t - l.userData.fin) / 0.28; if (e >= 1) { tira(l); saliendo.splice(n, 1); } else l.scale.setScalar(Math.max(0.001, 1 - e * e)); }
+  } else if (soporte.scale.x !== 1) { soporte.position.set(0, 0, 0); soporte.scale.setScalar(1); }
+  renderer.render(scene, cam); requestAnimationFrame(paso);
+}
+
+// ---------- API y controles ----------
+function setEstado(n) { if (!ESTADOS[n] || n === estado) return; estado = n; golpe = 1; }
+let colaMuda = false;
+function decir(texto, { mudo = false } = {}) {
+  // mudo: solo mueve la boca (para cuando el audio lo pone otro, p. ej. un agente de voz)
+  const fin = () => { hablando = false; cola = null; };
+  hablando = true; cola = visemas(texto); colaBase = 0; colaT = performance.now() / 1000; colaMuda = mudo || !('speechSynthesis' in window);
+  if (colaMuda) return;
+  speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(texto); u.lang = 'es-ES';
+  u.onstart = () => { colaBase = 0; colaT = performance.now() / 1000; };
+  u.onboundary = e => { colaBase = e.charIndex; colaT = performance.now() / 1000; };  // resincroniza en cada palabra
+  u.onend = u.onerror = fin; speechSynthesis.speak(u);
+}
+// ---------- Agente de voz (ElevenLabs Agents): micro, voz, boca con el audio real y estados ----------
+const $ = id => document.getElementById(id);
+const setBoca = (v, w) => { bocaExterna = v === null ? null : [v, w ?? 0.8 + 0.2 * v]; };
+const expresiones = [];   // lo que ha ido pidiendo el agente, para depurar
+// Agente público de Leo (cuenta de la CLI); solo admite conexiones desde la web publicada y desde este ordenador
+const AGENTE = 'agent_2201m8c91xfffw78tv0xd84dzyqp';
+let conv = null, modo = 'listening', emocion = 'reposo', esperando = false;
+const diEstado = t => { $('estadoTxt').textContent = t; };
+function aplica() {   // traduce lo que hace el agente a una cara
+  if (!conv) return setEstado('reposo');
+  if (modo === 'speaking') { esperando = false; setEstado(emocion === 'reposo' ? 'hablando' : emocion); }
+  else setEstado(esperando ? 'pensando' : 'escuchando');
+}
+// La canción de Leo: el vídeo oficial de YouTube dentro de un reproductor con forma de ladrillo.
+// Mientras suena, el micrófono se pone en pausa para que Leo no conteste a la música; al cerrarlo, vuelve.
+const CANCION = 'StTqXEQ2l-Y';
+function cancion(poner = true) {
+  if (poner === sonando) return sonando; sonando = !!poner;
+  $('tocadiscos').hidden = !sonando;
+  $('pantallaCancion').innerHTML = sonando ? `<iframe src="https://www.youtube-nocookie.com/embed/${CANCION}?autoplay=1&rel=0&playsinline=1" title="La canción de Leo" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>` : '';
+  try { conv?.setMicMuted?.(sonando); } catch {}
+  if (sonando) { recomendar(null); construir('', []); setEstado('feliz'); diEstado(conv ? 'Suena la canción: el micrófono está en pausa. Cierra el reproductor para seguir hablando.' : ''); }
+  else { diEstado(conv ? 'Conectado. Habla cuando quieras; puedes interrumpirle.' : ''); aplica(); }
+  return sonando;
+}
+$('cierraCancion').onclick = () => cancion(false);
+// Recomendaciones: tarjeta con un set del catálogo (tienda.json, datos vistos en la tienda oficial). El botón abre la página del producto en la tienda.
+let catalogo = null;
+const traeCatalogo = () => catalogo ||= fetch('tienda.json').then(r => r.json()).catch(e => { catalogo = null; throw e; });
+async function recomendar(ids) {
+  const c = $('producto'), mazo = $('mazo');
+  if (typeof ids === 'string') ids = ids.trim().startsWith('[') ? JSON.parse(ids) : ids.split(/[,\s]+/);
+  ids = (Array.isArray(ids) ? ids : []).filter(x => x && x !== 'quitar');
+  if (!ids.length) { productoVisto = false; c.hidden = true; mazo.replaceChildren(); return []; }
+  const t = await traeCatalogo(), lista = [...new Set(ids)].map(id => t.productos.find(x => x.id === id || x.set === String(id))).filter(Boolean).slice(0, 6); if (!lista.length) return [];
+  if (sonando) cancion(false); construir('', []);
+  mazo.replaceChildren(...lista.map(p => {
+    const d = document.createElement('article'); d.className = 'carta'; d.dataset.id = p.id; d.dataset.nombre = p.nombre;
+    d.innerHTML = '<div class="foto"><img alt="" draggable="false"></div><div class="datos"><small></small><b></b><span></span><strong></strong><a target="_blank" rel="noopener" draggable="false">Añadir a la bolsa</a><em></em></div>';
+    d.querySelector('img').src = t.imagenes + p.img + '?format=webply&fit=bounds&quality=75&width=520&height=520&dpr=2'; d.querySelector('img').alt = p.nombre;
+    d.querySelector('small').textContent = p.tema; d.querySelector('b').textContent = p.nombre; d.querySelector('span').textContent = `${p.piezas.toLocaleString('es-ES')} piezas · ${p.edad} · set ${p.set}`;
+    d.querySelector('strong').textContent = p.precio; d.querySelector('a').href = t.tienda + p.url; d.querySelector('em').textContent = `Se abre en la tienda oficial de LEGO · precio visto el ${t.visto}`;
+    return d;
+  }));
+  ordenaMazo(); c.hidden = false; productoVisto = true; return lista.map(p => p.id);
+}
+// la profundidad de cada tarjeta va en --n: la de arriba es 0 y las de debajo asoman un poco giradas
+function ordenaMazo() {
+  const cartas = [...$('mazo').children].filter(x => !x.classList.contains('fuera'));
+  cartas.forEach((x, i) => { x.dataset.n = i; x.style.setProperty('--n', i); });
+  $('mazo').style.setProperty('--avance', 0);
+  $('pieMazo').textContent = cartas.length > 1 ? `Desliza para ver otra · quedan ${cartas.length}` : cartas.length ? 'Desliza para quitarla' : '';
+  if (!cartas.length) setTimeout(() => { if (![...$('mazo').children].some(x => !x.classList.contains('fuera'))) recomendar(null); }, 430);   // deja que la última termine de salir
+  return cartas;
+}
+function descarta(carta, lado, dy = 0) {   // sale volando hacia ese lado y sube la siguiente
+  carta.classList.remove('coge'); carta.classList.add('fuera'); carta.style.transform = `translate(${lado * 150}%, ${dy}px) rotate(${lado * 26}deg)`;
+  setTimeout(() => carta.remove(), 450);
+  const quedan = ordenaMazo();
+  try { conv?.sendContextualUpdate?.(`La persona ha descartado la tarjeta de «${carta.dataset.nombre}».` + (quedan[0] ? ` Ahora ve la de «${quedan[0].dataset.nombre}».` : ' Ya no quedan tarjetas en pantalla.')); } catch {}
+}
+{ let c = null, x0 = 0, y0 = 0, dx = 0, dy = 0, t0c = 0, movido = false; const mazo = $('mazo');
+  mazo.addEventListener('pointerdown', e => { const k = e.target.closest('.carta'); if (!k || k.dataset.n !== '0') return; c = k; x0 = e.clientX; y0 = e.clientY; dx = dy = 0; t0c = performance.now(); movido = false; c.setPointerCapture(e.pointerId); });
+  mazo.addEventListener('pointermove', e => {
+    if (!c) return; dx = e.clientX - x0; dy = e.clientY - y0; if (!movido && Math.hypot(dx, dy) < 6) return; movido = true; c.classList.add('coge');
+    c.style.transform = `translate(${dx}px, ${dy * 0.35}px) rotate(${dx * 0.055}deg)`; mazo.style.setProperty('--avance', Math.min(1, Math.abs(dx) / 150).toFixed(3));   // la de debajo va subiendo mientras arrastras
+  });
+  const suelta = e => {
+    if (!c) return; const k = c; c = null; if (!movido) return;
+    const rapidez = Math.abs(dx) / Math.max(1, performance.now() - t0c);
+    if (e.type === 'pointerup' && (Math.abs(dx) > 110 || (rapidez > 0.55 && Math.abs(dx) > 40))) descarta(k, Math.sign(dx), dy * 0.35);
+    else { k.classList.remove('coge'); k.style.transform = ''; mazo.style.setProperty('--avance', 0); }
+  };
+  mazo.addEventListener('pointerup', suelta); mazo.addEventListener('pointercancel', suelta);
+  mazo.addEventListener('click', e => { if (movido) { e.preventDefault(); e.stopPropagation(); } }, true);   // arrastrar no abre la tienda
+  addEventListener('keydown', e => { if (!productoVisto || !/^Arrow(Left|Right)$/.test(e.key) || document.activeElement === $('texto')) return; const k = [...mazo.children].find(x => x.dataset.n === '0' && !x.classList.contains('fuera')); if (k) descarta(k, e.key === 'ArrowLeft' ? -1 : 1); });
+}
+$('cierraProducto').onclick = () => recomendar(null);
+async function conecta({ soloTexto = false } = {}) {
+  if (conv) return;
+  $('hablar').disabled = true; diEstado('Conectando…');
+  try {
+    const { Conversation } = await import('https://cdn.jsdelivr.net/npm/@elevenlabs/client@1.38.0/+esm');
+    const voz = $('voces').value;
+    conv = await Conversation.startSession({
+      agentId: AGENTE, connectionType: 'websocket', textOnly: soloTexto,
+      overrides: voz && voz !== vozDelAgente ? { tts: { voiceId: voz } } : undefined,
+      // el agente elige la expresión con su herramienta `expresion`
+      clientTools: { recomendar: ({ productos, producto }) => { recomendar(productos || producto).catch(() => {}); return 'ok'; }, cancion: ({ accion }) => { setTimeout(() => cancion(accion !== 'quitar'), accion === 'quitar' ? 0 : 2500); return 'ok'; }, construir: ({ titulo, piezas, tipo, guiado, capas, vista }) => { construir(titulo, piezas, { tipo, capas, vista, guiado: guiado === true || guiado === 'true' }); return 'ok'; }, ver_paso: ({ paso }) => { verPaso(paso); return 'ok'; }, ponerse: ({ pieza }) => { ponerse(pieza); return 'ok'; }, expresion: ({ estado: e }) => { expresiones.push(e); emocion = ({ guino: 'guiño', esceptico: 'escéptico' })[e] || (ESTADOS[e] ? e : 'reposo'); if (modo === 'speaking' || e === 'pensando') setEstado(emocion); return 'ok'; } },
+      onModeChange: ({ mode }) => { if (modo === 'speaking' && mode === 'listening') emocion = 'reposo'; modo = mode; aplica(); },
+      onMessage: ({ message, source }) => { $('subtitulo').textContent = (source === 'user' ? 'Tú: ' : 'Leo: ') + message.replace(/\[[^\]]*\]\s*/g, ''); if (source === 'user') esperando = true; else if (soloTexto) { esperando = false; if (emocion !== 'reposo') { setEstado(emocion); emocion = 'reposo'; return; } } aplica(); },
+      onError: m => diEstado('Error: ' + (m?.message || m)),
+      onDisconnect: d => { conv = null; setBoca(null); $('hablar').textContent = 'Hablar'; $('hablar').classList.remove('activo'); diEstado(d?.reason === 'error' ? 'ElevenLabs cerró la conversación: ' + (d.message || 'error') : 'Conversación terminada.'); aplica(); },
+    });
+    modo = 'listening'; emocion = 'reposo'; esperando = false; aplica();
+    $('hablar').textContent = 'Colgar'; $('hablar').classList.add('activo'); diEstado(soloTexto ? 'Conectado en modo texto.' : 'Conectado. Habla cuando quieras; puedes interrumpirle.');
+  } catch (e) {
+    conv = null; diEstado(e?.name === 'NotAllowedError' ? 'El navegador no tiene permiso para usar el micrófono.' : 'No se pudo conectar: ' + (e?.message || e));
+  }
+  $('hablar').disabled = false;
+}
+async function cuelga() { const c = conv; if (c) await c.endSession(); }
+$('hablar').onclick = () => (conv ? cuelga() : conecta());
+// boca: sigue el volumen real de la voz; el reparto de graves y agudos decide si la forma es redonda o ancha
+// Boca al hablar. Cada sílaba abre y cierra del todo; la voz real marca cuándo empieza una sílaba (golpe de volumen),
+// cuánto se abre (volumen) y si calla (boca cerrada). Si el SDK no da nivel de audio, se mueve solo por ritmo.
+let nivelVoz = 0, brutoAnt = 0, fase = 0, ritmo = 5.2, anchoSil = 0.9, tBoca = 0;
+function nivelSalida() {
+  const f = conv.getOutputByteFrequencyData?.();
+  if (f && f.length) { let s = 0; const n = Math.min(f.length, 96); for (let i = 1; i < n; i++) s += f[i]; if (s > 0) return Math.min(1, s / n / 255 * 3.2); }
+  const v = conv.getOutputVolume?.() || 0; return v > 0 ? Math.min(1, v * 2.5) : -1;
+}
+enCadaFrame = () => {
+  if (!conv || modo !== 'speaking') { if (conv) setBoca(null); nivelVoz = 0; fase = 0; return; }
+  const ahora = performance.now() / 1000, dt = Math.min(0.05, ahora - tBoca || 0.016); tBoca = ahora;
+  let bruto = nivelSalida(); const sinDatos = bruto < 0; if (sinDatos) bruto = 0.6;
+  nivelVoz += (bruto - nivelVoz) * (bruto > nivelVoz ? 0.5 : 0.15);
+  if (!sinDatos && bruto - brutoAnt > 0.14 && fase > 0.45) fase = 1;   // golpe de voz: arranca una sílaba nueva
+  brutoAnt = bruto; fase += dt * ritmo;
+  if (fase >= 1) { fase = 0; ritmo = 4.2 + Math.random() * 2.6; anchoSil = 0.6 + Math.random() * 0.5; }   // cada sílaba, otra vocal
+  const silaba = Math.pow(Math.sin(Math.PI * fase), 0.8);   // 0 → 1 → 0: abre y cierra
+  setBoca(nivelVoz < 0.07 ? 0 : (0.3 + 0.7 * nivelVoz) * silaba, anchoSil);
+};
+if (new URLSearchParams(location.search).has('ajustes')) document.body.classList.add('ajustes');
+// transcripción: oculta salvo que se active; la preferencia se recuerda en este navegador
+{ const c = $('verTexto'); let on = false; try { on = localStorage.getItem('transcripcion') === '1'; } catch {}
+  c.checked = on; $('subtitulo').hidden = !on;
+  c.onchange = () => { $('subtitulo').hidden = !c.checked; try { localStorage.setItem('transcripcion', c.checked ? '1' : '0'); } catch {} }; }
+// voces de la cuenta de ElevenLabs
+let vozDelAgente = '';
+fetch('/api/voces').then(r => r.json()).then(r => {
+  if (r.error) throw new Error(r.error);
+  vozDelAgente = r.actual; const guardada = (() => { try { return localStorage.getItem('voz'); } catch { return null; } })();
+  const sel = $('voces'); sel.innerHTML = '';
+  for (const [titulo, filtro] of [['Hablan español', v => v.espanol], ['Otras', v => !v.espanol]]) {
+    const g = document.createElement('optgroup'); g.label = titulo;
+    for (const v of r.voces.filter(filtro)) { const o = new Option(v.nombre + (v.categoria === 'premade' ? '' : ' · ' + v.categoria), v.id); g.append(o); }
+    sel.append(g);
+  }
+  sel.value = guardada && r.voces.some(v => v.id === guardada) ? guardada : r.actual;
+}).catch(e => { $('voces').innerHTML = '<option value="">Voz del agente</option>'; console.warn('No se pudieron cargar las voces:', e.message); });
+$('voces').onchange = async () => {   // cambia la voz: vale para la siguiente conversación, o reinicia la que haya
+  try { localStorage.setItem('voz', $('voces').value); } catch {}
+  if (conv) { diEstado('Cambiando de voz…'); await cuelga(); await conecta(); } else diEstado('Voz elegida. Se usará al empezar a hablar.');
+};
+$('barra').onsubmit = e => {
+  e.preventDefault(); const t = $('texto').value.trim(); if (!t) return;
+  if (conv) { conv.sendUserMessage(t); $('subtitulo').textContent = 'Tú: ' + t; esperando = true; aplica(); $('texto').value = ''; } else decir(t);
+};
+let nivelBarra = 0;
+(async () => {
+  try {
+    const [React, { createRoot }, { VoiceBeam }] = await Promise.all([
+      import('https://esm.sh/react@18.3.1'), import('https://esm.sh/react-dom@18.3.1/client'), import('https://esm.sh/voice-glow@0.5.0?deps=react@18.3.1,react-dom@18.3.1')]);
+    const marco = $('marco'), barra = $('barra'), raiz = document.createElement('div'); marco.append(raiz);
+    const nivel = () => {   // tu voz mientras escucha, la suya mientras habla
+      const v = !conv ? 0 : modo === 'speaking' ? Math.max(0, nivelVoz) : Math.min(1, (conv.getInputVolume?.() || 0) * 3);
+      return (nivelBarra += (v - nivelBarra) * 0.3);
+    };
+    const App = () => {
+      const [, pinta] = React.useState(0);
+      React.useEffect(() => { const id = setInterval(() => pinta(x => x + 1), 250); return () => clearInterval(id); }, []);
+      return React.createElement(VoiceBeam, { type: 'pill', theme: 'dark', colorVariant: 'gold', level: nivel, processing: !!conv && estado === 'pensando', active: !!conv },
+        React.createElement('div', { ref: el => { if (el && barra.parentNode !== el) el.append(barra); } }));
+    };
+    createRoot(raiz).render(React.createElement(App));
+  } catch (e) { console.warn('Resplandor de voz no disponible:', e?.message || e); }
+})();
+// avatar.conecta(), avatar.cuelga(), avatar.setEstado('pensando'), avatar.decir('hola'), avatar.setBoca(0..1)
+window.avatar = { recomendar, get producto() { const k = [...$('mazo').children].filter(x => !x.classList.contains('fuera')); return productoVisto && k[0] ? k[0].dataset.nombre : null; }, get mazo() { return [...$('mazo').children].filter(x => !x.classList.contains('fuera')).map(x => x.dataset.id); }, cancion, get sonando() { return sonando; }, construir, verPaso, get ladrillos() { return ladrillos.filter(l => l.userData.t0 !== null).length; }, get pasoVisible() { return [pasoActual, pasosTotal]; }, ponerse, piezas: PIEZAS, get puesto() { return puesto; }, conecta, cuelga, setEstado, decir, setBoca, estados: Object.keys(ESTADOS), get conectado() { return !!conv; }, get estado() { return estado; }, get boca() { return [Math.round(cur.mOpen), Math.round(cur.mW)]; }, expresiones };
+setEstado('reposo'); paso();
+</script>
+</body>
+</html>
